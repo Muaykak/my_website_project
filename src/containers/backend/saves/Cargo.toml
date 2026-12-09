@@ -1,0 +1,40 @@
+[package]
+name = "suttawit-backend"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+
+[workspace]
+
+[dependencies]
+# Web framework & middleware (Axum 0.8 uses /{id} path syntax)
+axum = { version = "0.8.9", features = ["macros", "multipart", "ws"] }
+tokio = { version = "1.54", features = ["full"] }
+tower = "0.5"
+tower-http = { version = "0.6", features = ["cors", "trace", "fs"] }
+
+# Serialization
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+# Database & Cache (SQLx 0.9 with compile-time SqlSafeStr protection)
+sqlx = { version = "0.9.1", features = [
+    "runtime-tokio",
+    "tls-native-tls",
+    "postgres",
+    "uuid",
+    "chrono",
+    "json"
+] }
+redis = { version = "0.27", features = ["tokio-comp"] }
+
+# Auth, Security & Utilities
+argon2 = "0.5"
+jsonwebtoken = "9"
+uuid = { version = "1.11", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+thiserror = "2.0"
+
+# Logging / Tracing
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

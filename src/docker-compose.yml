@@ -1,0 +1,187 @@
+
+name: suttawit-site
+
+services:
+  nginx:
+    build: ./containers/nginx
+    environment:
+      MY_NGINX_BIND_PORT_REAL: ${NGINX_BIND_PORT_REAL}
+      MY_NGINX_BIND_PORT: ${NGINX_BIND_PORT}
+      MY_NGINX_EXPOSE_PORT: ${NGINX_EXPOSE_PORT}
+      MY_FRONTEND_EXPOSE_PORT: ${FRONTEND_EXPOSE_PORT}
+      MY_BACKEND_EXPOSE_PORT: ${BACKEND_EXPOSE_PORT}
+      MY_DOZZLE_EXPOSE_PORT: ${DOZZLE_EXPOSE_PORT}
+      MY_REDIS_COMMANDER_EXPOSE_PORT: ${REDIS_COMMANDER_PORT}
+      MY_DOMAIN_NAME: ${MY_DOMAIN_NAME}
+      MY_LOCAL_IP_ADDRESS: ${MY_LOCAL_IP_ADDRESS}
+    networks:
+      - suttawit-site-network
+    volumes:
+      - shared_storage:/shared_storage:ro
+      - ${NGINX_DATA_DIR}/server.crt:/nginx/server.crt:ro
+      - ${NGINX_DATA_DIR}/server.key:/nginx/server.key:ro
+    ports:
+      - "${NGINX_BIND_PORT_REAL}:${NGINX_EXPOSE_PORT}"
+    depends_on:
+      frontend:
+        condition: service_healthy
+        restart: true
+  
+  frontend:
+    build:
+      context: ./containers/frontend
+    networks:
+      - suttawit-site-network
+    environment:
+      MY_PRODUCTION_MODE: ${MY_PRODUCTION_MODE}
+      MY_FRONTEND_EXPOSE_PORT: ${FRONTEND_EXPOSE_PORT}
+      MY_DOMAIN_NAME: ${MY_DOMAIN_NAME}
+      MY_BACKEND_EXPOSE_PORT: ${BACKEND_EXPOSE_PORT}
+      MY_NGINX_BIND_PORT: ${NGINX_BIND_PORT}
+      MY_NGINX_BIND_PORT_REAL: ${NGINX_BIND_PORT_REAL}
+      MY_LOCAL_IP_ADDRESS: ${MY_LOCAL_IP_ADDRESS}
+    restart: unless-stopped
+    volumes:
+      - ${FRONTEND_DATA_DIR}:/app/frontend
+    healthcheck:
+      test: [ "CMD-SHELL", "/app/healthcheckscript.sh" ]
+      interval: 10s
+      retries: 10
+      start_period: 300s
+      timeout: 10s
+    depends_on:
+      backend:
+        condition: service_healthy
+  
+
+  backend:
+    build:
+      context: ./containers/backend
+    networks:
+      - suttawit-site-network
+    environment:
+      MY_PRODUCTION_MODE: ${MY_PRODUCTION_MODE}
+      MY_DOMAIN_NAME: ${MY_DOMAIN_NAME}
+      MY_ADMIN_USER_EMAIL: ${MY_ADMIN_USER_EMAIL}
+      MY_ADMIN_PASSWORD_SECRET_FILE: /run/secrets/admin-password
+      NGINX_BIND_PORT: ${NGINX_BIND_PORT}
+      NGINX_BIND_PORT_REAL: ${NGINX_BIND_PORT_REAL}
+      PORT: ${BACKEND_EXPOSE_PORT}
+      DATABASE_PASSWORD_FILE: /run/secrets/db-password
+      DATABASE_USER: ${DATABASE_USER}
+      DATABASE_DB: ${DATABASE_DB}
+      DATABASE_PORT: ${DATABASE_EXPOSE_PORT}
+      DATABASE_HOST: database
+      REDIS_HOST: redis
+      REDIS_EXPOSE_PORT: ${REDIS_EXPOSE_PORT}
+      MY_LOCAL_IP_ADDRESS: ${MY_LOCAL_IP_ADDRESS}
+    volumes:
+      - shared_storage:/shared_storage
+      - ${BACKEND_DATA_DIR}:/app/backend
+      - cargo_cache:/usr/local/cargo/registry
+    healthcheck:
+      test: [ "CMD-SHELL", "/app/healthcheckscript.sh" ]
+      interval: 15s
+      retries: 10
+      start_period: 300s
+      timeout: 5s
+    depends_on:
+      database:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    secrets:
+      - db-password
+      - admin-password
+
+  database:
+    build: 
+      context: ./containers/database
+    restart: unless-stopped
+    shm_size: 128mb
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/db-password
+      POSTGRES_USER: ${DATABASE_USER}
+      POSTGRES_DB: ${DATABASE_DB}
+      PGPORT: ${DATABASE_EXPOSE_PORT}
+      PGDATA: ${DATABASE_DATA_PATH}
+    networks:
+      - suttawit-site-network
+    volumes:
+      - database_data:${DATABASE_DATA_PATH}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DATABASE_USER} -d ${DATABASE_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 300s
+    secrets:
+      - db-password
+
+  adminer:
+    shm_size: 128mb
+    build:
+      context: ./containers/adminer
+    networks:
+      - suttawit-site-network
+    depends_on:
+      database:
+        condition: service_healthy
+
+  redis:
+    build:
+      context: ./containers/redis
+    restart: unless-stopped
+    volumes:
+      - ${REDIS_DATA_DIR}:/data
+    environment:
+      MY_REDIS_PORT: ${REDIS_EXPOSE_PORT}
+    networks:
+      - suttawit-site-network
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -p ${REDIS_EXPOSE_PORT} ping | grep PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 90s
+
+  redis-commander:
+    build:
+      context: ./containers/redis-commander
+    restart: unless-stopped
+    command:
+      - "--redis-host=redis"
+      - "--redis-port=${REDIS_EXPOSE_PORT}"
+      - "--redis-label=transcendence"    
+    networks:
+      - suttawit-site-network
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  dozzle:
+    build:
+      context: ./containers/dozzle
+    restart: unless-stopped
+    networks:
+      - suttawit-site-network
+    volumes:
+      - ${DOCKER_SOCKET_PATH}:/var/run/docker.sock:ro
+
+volumes:
+  database_data:
+  shared_storage:
+  cargo_cache:
+ 
+    
+networks:
+  suttawit-site-network:
+    driver: bridge
+
+secrets:
+  admin-password:
+    file: ./secrets/${MY_ADMIN_PASSWORD_SECRET_FILENAME}
+  db-password:
+    file: ./secrets/${MY_DB_PASSWORD_SECRET_FILENAME}
+
+ 
